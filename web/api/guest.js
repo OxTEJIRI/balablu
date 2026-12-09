@@ -15,7 +15,7 @@ function relayer() {
   if (!walletP) {
     walletP = (async () => {
       // loaded on first use, so a problem loading the Gno client is reported instead of crashing the function
-      const { GnoWallet, GnoJSONRPCProvider } = await import('@gnolang/gno-js-client');
+      const { GnoWallet, GnoJSONRPCProvider } = await import('../lib/gno.bundle.mjs');
       const w = await GnoWallet.fromMnemonic(process.env.RELAYER_MNEMONIC);
       w.connect(await GnoJSONRPCProvider.create(RPC));
       return w;
@@ -55,7 +55,7 @@ export default async function handler(req, res) {
 
   try {
     const w = await relayer();
-    const { TransactionEndpoint } = await import('@gnolang/tm2-js-client');
+    const { TransactionEndpoint } = await import('../lib/gno.bundle.mjs');
     const r = await serial(() => w.callMethod(REALM, func, args, TransactionEndpoint.BROADCAST_TX_COMMIT, undefined, DEPOSIT, FEE));
     return res.status(200).json({ ok: true, tx: r.hash, height: r.height });
   } catch (e) {
