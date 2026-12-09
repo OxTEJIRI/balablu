@@ -10,7 +10,7 @@ export default async function handler(req, res) {
     if (base.Error) throw new Error(base.Log || 'realm error');
     const s = JSON.parse(Buffer.from(base.Data, 'base64').toString('utf8'));
     res.setHeader('cache-control', 's-maxage=20');
-    return res.status(200).json({ ok: true, realm: REALM, rpc: RPC, height: s.height, claims: s.claims.length, pages: s.pages.length, players: s.players, council: s.council, guest_play: Boolean(s.relayer) && Boolean(process.env.RELAYER_MNEMONIC) });
+    return res.status(200).json({ ok: true, node: process.version, realm: REALM, rpc: RPC, height: s.height, claims: s.claims.length, pages: s.pages.length, players: s.players, council: s.council, guest_play: Boolean(s.relayer) && Boolean(process.env.RELAYER_MNEMONIC) });
   } catch (e) {
     return res.status(503).json({ ok: false, realm: REALM, error: String(e.message || e) });
   }
