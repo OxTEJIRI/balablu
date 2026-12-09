@@ -6,6 +6,7 @@ package balablu
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Base is this realm's web path. deploy.sh swaps in the real one.
@@ -29,6 +30,15 @@ func statusText(c *Claim) string {
 		return "✅ settled: FACT"
 	case StatusBalablu:
 		return "🙅 settled: BALABLU"
+	case StatusVoid:
+		return "⚪ withdrawn"
+	case StatusChallenged:
+		return "⚖️ ruling: " + statusName(c.Ruling.Proposed) + " proposed"
+	case StatusEscalated:
+		return "🏛️ with the council"
+	}
+	if c.Settles != 0 {
+		return "🔮 settles " + time.Unix(c.Settles, 0).UTC().Format("2 Jan 2006")
 	}
 	return "🟢 open"
 }
@@ -61,6 +71,8 @@ func Render(path string) string {
 		return renderLeaderboard()
 	case path == "council":
 		return renderCouncil()
+	case path == "rulings":
+		return renderRulings()
 	case strings.HasPrefix(path, "claim/"):
 		id, err := strconv.Atoi(strings.TrimPrefix(path, "claim/"))
 		if err != nil {
@@ -76,41 +88,67 @@ func Render(path string) string {
 }
 
 func nav() string {
-	return "[Home](" + Base + ") · [How to play](" + Base + ":how) · [Leaderboard](" + Base + ":leaderboard) · [Council](" + Base + ":council)\n\n"
+	return "[Home](" + Base + ") · [How it works](" + Base + ":how) · [Rulings](" + Base + ":rulings) · [Leaderboard](" + Base + ":leaderboard) · [Council](" + Base + ":council)\n\n"
+}
+
+func claimLine(c *Claim) string {
+	return "**[#" + strconv.Itoa(c.ID) + "](" + claimLink(c.ID) + ")** " + c.Text + "  \n`" + bar(c.YesBP()) + "` **" + pct(c.YesBP()) + " FACT** · " + statusText(c) + " · " + itoa(c.Volume) + " pts bet\n\n"
 }
 
 func renderHome() string {
 	var b strings.Builder
-	b.WriteString("# 🔎 BalaBlu\n\n**The encyclopedia where every fact has odds.** Read a claim, back FACT or BALABLU (bla-bla) with free practice points, and watch the odds move. A council settles the truth, and winners collect.\n\n")
+	b.WriteString("# 🔎 BalaBlu\n\n**The crypto encyclopedia where every fact has odds.** Read a claim, back FACT or BALABLU (bla-bla) with free practice points, and watch the odds move. Anyone can challenge a claim with evidence and a bond; the crowd settles it, and winners collect.\n\n")
 	b.WriteString(nav())
 	b.WriteString("**" + strconv.Itoa(len(claims)) + "** claims · **" + strconv.Itoa(len(players)) + "** players · **" + strconv.Itoa(len(pageOrder)) + "** pages\n\n")
-	b.WriteString("## Encyclopedia\n\n")
+	b.WriteString("## Projects\n\n")
 	for _, slug := range pageOrder {
-		b.WriteString("- [" + pages[slug].Title + "](" + Base + ":page/" + slug + ")\n")
+		p := pages[slug]
+		if p.Kind != "project" {
+			continue
+		}
+		bp, _, total := ProjectScore(slug)
+		line := "- [" + p.Title + "](" + Base + ":page/" + slug + ")"
+		if total > 0 {
+			line += " — checklist **" + pct(bp) + "**"
+		}
+		b.WriteString(line + "\n")
 	}
-	b.WriteString("\n## Latest claims\n\n")
-	if len(claims) == 0 {
-		b.WriteString("_No claims yet._\n")
+	b.WriteString("\n## Encyclopedia\n\n")
+	for _, slug := range pageOrder {
+		if p := pages[slug]; p.Kind != "project" {
+			b.WriteString("- [" + p.Title + "](" + Base + ":page/" + slug + ")\n")
+		}
 	}
+	b.WriteString("\n## Upcoming forecasts\n\n")
+	n := 0
+	for _, c := range claims {
+		if c.Kind == KindForecast && c.Status == StatusOpen {
+			n++
+			b.WriteString(claimLine(c))
+		}
+	}
+	if n == 0 {
+		b.WriteString("_None right now._\n\n")
+	}
+	b.WriteString("## Latest claims\n\n")
 	shown := 0
-	for i := len(claims) - 1; i >= 0 && shown < 25; i-- {
-		c := claims[i]
+	for i := len(claims) - 1; i >= 0 && shown < 15; i-- {
 		shown++
-		b.WriteString("**[#" + strconv.Itoa(c.ID) + "](" + claimLink(c.ID) + ")** " + c.Text + "  \n")
-		b.WriteString("`" + bar(c.YesBP()) + "` **" + pct(c.YesBP()) + " FACT** · " + statusText(c) + " · " + itoa(c.Volume) + " pts bet\n\n")
+		b.WriteString(claimLine(claims[i]))
 	}
 	return b.String()
 }
 
 func renderHow() string {
-	return "# How to play\n\n" +
-		"1. **Join** (Actions tab → `Join`): you get " + strconv.Itoa(StartPoints) + " free practice points. They have no money value.\n" +
-		"2. **Pick a claim.** The bar shows how sure the crowd is that it is a FACT.\n" +
-		"3. **Bet** (`Bet`): claim number, `fact` = true for FACT or false for BALABLU, and 1 to " + strconv.Itoa(MaxBet) + " points. Going against the crowd buys more shares.\n" +
-		"4. **Changed your mind?** `Sell` cashes your shares out at today's odds.\n" +
-		"5. **The council settles** each claim by its rule. Every winning share pays 1 point.\n" +
-		"6. **Collect** (`Collect`) your winnings.\n" +
-		"7. **Add evidence** (`AddSource`) or **propose your own claim** (`Propose`, up to " + strconv.Itoa(MaxOpenBy) + " open at a time).\n\n" +
+	return "# How it works\n\n" +
+		"1. **Join** (Actions tab → `Join`): " + strconv.Itoa(StartPoints) + " free practice points. They have no money value. `Daily` pays a bonus every day; streaks pay more.\n" +
+		"2. **Bet** (`Bet`): `fact` = true for FACT or false for BALABLU, 1 to " + strconv.Itoa(MaxBet) + " points. Going against the crowd buys more shares. `Sell` cashes out early.\n" +
+		"3. **Challenge** (`Challenge`): think a claim is settled already? Say FACT or BALABLU, add a source, and post a " + strconv.Itoa(BaseBond) + "-point bond. Trading pauses.\n" +
+		"4. **Object** (`Object`): disagree with a ruling? Post double the last bond with your own source; the proposal flips. The third objection goes to the council.\n" +
+		"5. **Finalize** (`Finalize`): once a window passes with no objection, anyone settles it. Losing bonds pay the winning ones, and every winning share pays 1 point (`Collect`).\n" +
+		"6. **Corrections:** a BALABLU ruling can carry the corrected sentence, which opens as a new claim.\n" +
+		"7. **Projects** (`ProposeProject`): open a project page with the standard due-diligence checklist (audit, team, supply, mint, exploits, open source).\n" +
+		"8. **Reputation:** your truth score is how often you called settled claims right. Score 70+ over 10+ claims and `JoinCouncil` gives you a seat.\n\n" +
 		"No wallet? Play as a guest in the BalaBlu web app.\n\n" + nav()
 }
 
@@ -125,11 +163,32 @@ func renderClaim(id int) string {
 	if c.Rule != "" {
 		b.WriteString("**How it is judged:** " + c.Rule + "\n\n")
 	}
+	if c.Settles != 0 {
+		b.WriteString("**Settles:** " + time.Unix(c.Settles, 0).UTC().Format("2 Jan 2006 15:04 UTC") + ", from " + c.SettleBy + "\n\n")
+	}
+	if c.CorrectedBy != 0 {
+		b.WriteString("**Corrected by** [claim #" + strconv.Itoa(c.CorrectedBy) + "](" + claimLink(c.CorrectedBy) + ")\n\n")
+	}
+	if c.Corrects != 0 {
+		b.WriteString("**Corrects** [claim #" + strconv.Itoa(c.Corrects) + "](" + claimLink(c.Corrects) + ")\n\n")
+	}
 	b.WriteString("- Points bet: " + itoa(c.Volume) + "\n- Players: " + strconv.Itoa(len(c.Traders)) + "\n- Proposed by: " + short(c.Author) + "\n")
-	f, bl := c.tally()
-	b.WriteString("- Council: " + strconv.Itoa(f) + " FACT, " + strconv.Itoa(bl) + " BALABLU (needs " + strconv.Itoa(councilNeed()) + ")\n")
 	if p := pages[c.PageSlug]; p != nil {
 		b.WriteString("- Page: [" + p.Title + "](" + Base + ":page/" + p.Slug + ")\n")
+	}
+	if r := c.Ruling; r != nil {
+		b.WriteString("\n## Ruling\n\nProposed: **" + strings.ToUpper(statusName(r.Proposed)) + "** · objections " + strconv.Itoa(r.Objections) + " of " + strconv.Itoa(MaxObjects))
+		if r.Deadline != 0 && !c.Settled() {
+			b.WriteString(" · window closes " + time.Unix(r.Deadline, 0).UTC().Format("2 Jan 15:04 UTC"))
+		}
+		b.WriteString("\n\n")
+		for _, bd := range r.Bonds {
+			b.WriteString("- " + short(bd.Who) + " bonded **" + itoa(bd.Amount) + "** on " + strings.ToUpper(statusName(outcomeOf(bd.Fact))))
+			if bd.Paid > 0 {
+				b.WriteString(", paid " + itoa(bd.Paid))
+			}
+			b.WriteString("\n")
+		}
 	}
 	if len(c.Sources) > 0 {
 		b.WriteString("\n## Evidence\n\n")
@@ -137,12 +196,7 @@ func renderClaim(id int) string {
 			b.WriteString("> " + s.Quote + "\n>\n> — [" + s.URL + "](" + s.URL + ")\n\n")
 		}
 	}
-	if c.Status == StatusOpen {
-		b.WriteString("\n**Bet on it:** Actions tab → `Bet` with claimID " + strconv.Itoa(c.ID) + ".\n\n")
-	} else {
-		b.WriteString("\n**Settled.** Winners: Actions tab → `Collect` with claimID " + strconv.Itoa(c.ID) + ".\n\n")
-	}
-	b.WriteString(nav())
+	b.WriteString("\n" + nav())
 	return b.String()
 }
 
@@ -167,10 +221,13 @@ func linkClaims(body string) string {
 			b.WriteString(body[i : i+j+1])
 		} else {
 			label := pct(c.YesBP()) + " FACT"
-			if c.Status == StatusFact {
+			switch c.Status {
+			case StatusFact:
 				label = "FACT ✅"
-			} else if c.Status == StatusBalablu {
+			case StatusBalablu:
 				label = "BALABLU 🙅"
+			case StatusVoid:
+				label = "withdrawn"
 			}
 			b.WriteString("[**" + label + "**](" + claimLink(id) + ")")
 		}
@@ -185,7 +242,11 @@ func renderPage(slug string) string {
 		return notFound()
 	}
 	var b strings.Builder
-	b.WriteString(linkClaims(p.Body) + "\n\n## Claims on this page\n\n")
+	b.WriteString(linkClaims(p.Body) + "\n\n")
+	if bp, settled, total := ProjectScore(slug); total > 0 {
+		b.WriteString("**Checklist score: " + pct(bp) + "** (" + strconv.Itoa(settled) + " of " + strconv.Itoa(total) + " items settled)\n\n")
+	}
+	b.WriteString("## Claims on this page\n\n")
 	n := 0
 	for _, c := range claims {
 		if c.PageSlug == slug {
@@ -200,18 +261,36 @@ func renderPage(slug string) string {
 	return b.String()
 }
 
+func renderRulings() string {
+	var b strings.Builder
+	b.WriteString("# Rulings\n\nEvery claim that has been challenged, newest first.\n\n")
+	n := 0
+	for i := len(claims) - 1; i >= 0; i-- {
+		c := claims[i]
+		if c.Ruling == nil {
+			continue
+		}
+		n++
+		b.WriteString("- [#" + strconv.Itoa(c.ID) + "](" + claimLink(c.ID) + ") " + c.Text + " — " + statusText(c) + "\n")
+	}
+	if n == 0 {
+		b.WriteString("_No rulings yet._\n")
+	}
+	return b.String() + "\n" + nav()
+}
+
 func renderLeaderboard() string {
 	var b strings.Builder
-	b.WriteString("# Leaderboard\n\nNet worth = free points + open bets at today's odds.\n\n")
-	rows := topPlayers(20, false)
-	if len(rows) == 0 {
-		b.WriteString("_No wallet players yet. Be the first to Join!_\n")
+	key := seasonOf(time.Now().Unix())
+	b.WriteString("# Leaderboard\n\n## Season " + key + "\n\nRealized profit this month.\n\n")
+	for i, r := range topSeason(key, 10) {
+		b.WriteString(strconv.Itoa(i+1) + ". [" + short(r.who) + "](" + Base + ":player/" + string(r.who) + ") — **" + itoa(r.score) + "** pts\n")
 	}
-	for i, r := range rows {
-		b.WriteString(strconv.Itoa(i+1) + ". [" + short(r.who) + "](" + Base + ":player/" + string(r.who) + ") — **" + itoa(r.nw) + "** pts\n")
+	b.WriteString("\n## All time (wallets)\n\nNet worth = free points + open bets at today's odds.\n\n")
+	for i, r := range topPlayers(10, false) {
+		b.WriteString(strconv.Itoa(i+1) + ". [" + short(r.who) + "](" + Base + ":player/" + string(r.who) + ") — **" + itoa(r.score) + "** pts\n")
 	}
-	b.WriteString("\n" + nav())
-	return b.String()
+	return b.String() + "\n" + nav()
 }
 
 func renderPlayer(who address) string {
@@ -220,7 +299,10 @@ func renderPlayer(who address) string {
 	if !joined[who] {
 		return b.String() + "_This address has not joined yet._\n\n" + nav()
 	}
-	b.WriteString("- Free points: **" + itoa(balances[who]) + "**\n- Net worth: **" + itoa(netWorth(who)) + "**\n\n## Bets\n\n")
+	st := statsOf(who)
+	b.WriteString("- Truth score: **" + itoa(TruthScore(st)) + "** (" + strconv.Itoa(st.Correct) + " right of " + strconv.Itoa(st.Settled) + " settled)\n")
+	b.WriteString("- Free points: **" + itoa(balances[who]) + "** · net worth **" + itoa(netWorth(who)) + "**\n")
+	b.WriteString("- Rulings won: " + strconv.Itoa(st.RulingsWon) + " · sources added: " + strconv.Itoa(st.Sources) + " · streak: " + strconv.Itoa(st.Streak) + " days\n\n## Bets\n\n")
 	n := 0
 	for _, c := range claims {
 		p := c.Pos[who]
@@ -242,7 +324,7 @@ func renderPlayer(who address) string {
 
 func renderCouncil() string {
 	var b strings.Builder
-	b.WriteString("# Council\n\nThe council settles claims by their rules. A claim is settled when " + strconv.Itoa(councilNeed()) + " of " + strconv.Itoa(len(councilList)) + " members agree.\n\n")
+	b.WriteString("# Council\n\nThe council decides rulings that drew three objections, and can open a ruling without a bond (anyone can object). An escalated ruling is decided when " + strconv.Itoa(councilNeed()) + " of " + strconv.Itoa(len(councilList)) + " members agree. Players with 10+ settled calls and a truth score of 70+ can join with `JoinCouncil`.\n\n")
 	for _, a := range councilList {
 		b.WriteString("- `" + string(a) + "`\n")
 	}

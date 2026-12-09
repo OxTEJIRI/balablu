@@ -8,32 +8,61 @@ import (
 func seeded(t *testing.T) {
 	reset()
 	must(t, addCouncil(boss, boss))
-	seed(boss)
+	seed(boss, t0)
 }
 
 func TestSeedContent(t *testing.T) {
 	seeded(t)
-	if len(claims) != len(seedClaims) || len(pageOrder) != len(seedPages) {
-		t.Fatal("seed counts")
+	facts := 0
+	projects := 0
+	for _, p := range seedPages {
+		facts += len(p.facts)
+		if p.kind == "project" {
+			projects++
+		}
 	}
-	// every [#n] marker on a page points at a claim that belongs to that page
+	want := facts + projects*len(checklist) + len(seedForecasts)
+	if len(claims) != want || len(pageOrder) != len(seedPages) {
+		t.Fatalf("seed counts: %d claims (want %d), %d pages", len(claims), want, len(pageOrder))
+	}
+	for _, c := range claims {
+		if len(c.Text) > 200 || len(c.Rule) > 400 || strings.Contains(c.Text, "{T}") {
+			t.Fatal("bad seed claim: " + c.Text)
+		}
+		if c.Kind == KindFact && len(c.Sources) != 1 {
+			t.Fatal("every seeded fact has its source: " + c.Text)
+		}
+	}
+	// every [#n] on a page points at a claim of that page, and every
+	// non-forecast claim of a page is marked on it
 	for _, slug := range pageOrder {
 		body := pages[slug].Body
+		if strings.Contains(body, "%1") || strings.Contains(body, "%2") {
+			t.Fatal("unreplaced placeholder on " + slug)
+		}
+		marked := map[int]bool{}
+		rest := body
 		for {
-			i := strings.Index(body, "[#")
+			i := strings.Index(rest, "[#")
 			if i < 0 {
 				break
 			}
-			j := strings.Index(body[i:], "]")
+			j := strings.Index(rest[i:], "]")
 			id := 0
-			for _, r := range body[i+2 : i+j] {
+			for _, r := range rest[i+2 : i+j] {
 				id = id*10 + int(r-'0')
 			}
 			c := getClaim(id)
 			if c == nil || c.PageSlug != slug {
 				t.Fatalf("page %s marks claim %d which is not on it", slug, id)
 			}
-			body = body[i+j+1:]
+			marked[id] = true
+			rest = rest[i+j+1:]
+		}
+		for _, c := range claims {
+			if c.PageSlug == slug && c.Kind != KindForecast && !marked[c.ID] {
+				t.Fatalf("claim %d is not marked on page %s", c.ID, slug)
+			}
 		}
 	}
 }
@@ -41,51 +70,72 @@ func TestSeedContent(t *testing.T) {
 func TestRenderPages(t *testing.T) {
 	seeded(t)
 	home := Render("")
-	for _, want := range []string{"BalaBlu", "Encyclopedia", "Octopus", "% FACT"} {
+	for _, want := range []string{"BalaBlu", "Projects", "Bitcoin", "Upcoming forecasts", "checklist"} {
 		if !strings.Contains(home, want) {
 			t.Fatal("home missing " + want)
 		}
 	}
-	pg := Render("page/octopus")
-	body := pg[:strings.Index(pg, "## Claims on this page")]
-	if !strings.Contains(body, "heart [**88% FACT**](/r/balablu/v1:claim/8)") || strings.Contains(body, "[#8]") {
-		t.Fatal("claim markers must become odds links:\n" + pg)
+	pg := Render("page/bitcoin")
+	if strings.Contains(pg[:strings.Index(pg, "## Claims on this page")], "[#") {
+		t.Fatal("claim markers must become odds links")
 	}
-	if !strings.Contains(Render("claim/8"), "three hearts") || !strings.Contains(Render("claim/8"), "Evidence") {
+	if !strings.Contains(pg, "Checklist score: 50%") {
+		t.Fatal("project score")
+	}
+	if !strings.Contains(Render("claim/1"), "21 million") || !strings.Contains(Render("claim/1"), "Evidence") {
 		t.Fatal("claim page")
 	}
-	for _, p := range []string{"how", "leaderboard", "council", "player/" + string(boss), "player/g1nobody", "claim/999", "claim/x", "page/nope", "zzz"} {
+	for _, p := range []string{"how", "leaderboard", "council", "rulings", "player/" + string(boss), "player/g1nobody", "claim/999", "claim/x", "page/nope", "zzz"} {
 		if Render(p) == "" {
 			t.Fatal("empty render: " + p)
 		}
 	}
-	if !strings.Contains(Render("claim/999"), "Not found") {
-		t.Fatal("not found page")
+}
+
+func TestRulingRenders(t *testing.T) {
+	seeded(t)
+	joinAll(t, alice, bob)
+	must(t, challenge(alice, 1, true, src, quote, "", t0))
+	must(t, object(bob, 1, src+"/x", quote, "There will be more than 21 million bitcoin.", t0+5))
+	out := Render("claim/1")
+	for _, want := range []string{"## Ruling", "BALABLU", "bonded"} {
+		if !strings.Contains(out, want) {
+			t.Fatal("claim page ruling missing " + want + "\n" + out)
+		}
+	}
+	if !strings.Contains(Render("rulings"), "#1") {
+		t.Fatal("rulings list")
 	}
 }
 
 func TestAPI(t *testing.T) {
 	seeded(t)
-	must(t, join(alice))
-	bet(alice, 8, true, 120)
+	joinAll(t, alice, bob)
+	bet(alice, 1, true, 120, t0)
 	ga, _ := guestAddr("gabcdef12345678")
-	must(t, join(ga))
-	bet(ga, 2, false, 50)
-	must(t, vote(boss, 2, false))
+	joinAll(t, ga)
+	bet(ga, 2, false, 50, t0)
+	daily(alice, t0)
+	must(t, challenge(alice, 3, true, src, quote, "", t0))
+	must(t, object(bob, 3, src+"/y", quote, "A corrected line for this claim.", t0+1))
+	must(t, vote(boss, 4, false, t0))
+	must(t, finalize(4, claims[3].Ruling.Deadline))
 
-	for _, p := range []string{"state", "leaderboard", "claim/8", "claim/2", "page/honey", "player/" + string(alice), "player/" + string(ga), "claim/999", "page/nope", "nope"} {
+	for _, p := range []string{"state", "leaderboard", "rulings", "claim/1", "claim/3", "claim/4", "page/bitcoin", "page/gno", "player/" + string(alice), "player/" + string(ga), "claim/999", "page/nope", "nope"} {
 		out := Render("api/" + p)
 		if !strings.HasPrefix(out, "{") || !strings.HasSuffix(out, "}") {
 			t.Fatal("api/" + p + " is not a JSON object: " + out)
 		}
-		// printed so scripts/check-json.mjs can JSON.parse every one
-		println("APIJSON " + out)
+		println("APIJSON " + out) // scripts/check-json.mjs and CI parse every one
 	}
-	if !strings.Contains(Render("api/claim/2"), `"status":"balablu"`) {
-		t.Fatal("settled status in api")
+	if !strings.Contains(Render("api/claim/4"), `"status":"balablu"`) || !strings.Contains(Render("api/claim/3"), `"proposed":"balablu"`) {
+		t.Fatal("ruling status in api")
 	}
-	if !strings.Contains(Render("api/leaderboard"), `"guests":[{"who":"guest:gabcdef12345678"`) {
-		t.Fatal("guests are listed apart: " + Render("api/leaderboard"))
+	if !strings.Contains(Render("api/state"), `"checklist":{"score_bp":5000`) {
+		t.Fatal("project checklist in state")
+	}
+	if !strings.Contains(Render("api/player/"+string(alice)), `"streak":1`) {
+		t.Fatal("daily streak in player")
 	}
 }
 

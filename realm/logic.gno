@@ -1,23 +1,23 @@
 package balablu
 
-// Game logic. Every function takes the caller (`who`) as a plain argument
-// and returns an error string ("" means success). The public crossing
-// functions in wrappers.gno read the real caller and call these, so all of
-// this can be unit tested without a chain.
+// Game logic. Every function takes the caller (`who`) and, where time
+// matters, the current unix time (`now`) as plain arguments and returns an
+// error string ("" means success). The public crossing functions in
+// wrappers.gno read the real caller and clock and call these, so everything
+// here can be unit tested without a chain.
 
-import (
-	"chain/runtime"
-	"strings"
-)
+import "strings"
 
 // Page is one encyclopedia entry. Body is Markdown; "[#12]" marks claim 12.
 type Page struct {
-	Slug    string
-	Title   string
-	Body    string
-	Author  address
-	Version int
-	Updated int64
+	Slug     string
+	Title    string
+	Body     string
+	Kind     string // "topic" or "project"
+	Category string // e.g. "Layer 1", "Stablecoin"
+	Author   address
+	Version  int
+	Updated  int64
 }
 
 var (
@@ -39,8 +39,6 @@ func check(err string) {
 		panic(err)
 	}
 }
-
-func height() int64 { return runtime.ChainHeight() }
 
 func getClaim(id int) *Claim {
 	if id < 1 || id > len(claims) {
@@ -66,6 +64,10 @@ func guestAddr(id string) (address, string) {
 
 func isGuest(a address) bool { return strings.HasPrefix(string(a), "guest:") }
 
+func validURL(url string) bool {
+	return strings.HasPrefix(url, "https://") && len(url) <= 300 && !strings.ContainsAny(url, " \n\"<>")
+}
+
 func join(who address) string {
 	if joined[who] {
 		return "you already joined"
@@ -76,17 +78,49 @@ func join(who address) string {
 	return ""
 }
 
-func propose(who address, text, rule, slug string, prior int64) (int, string) {
+func spend(who address, amt int64) string {
+	if !joined[who] {
+		return "join first"
+	}
+	if balances[who] < amt {
+		return "not enough points"
+	}
+	balances[who] -= amt
+	return ""
+}
+
+// newClaim adds a claim without the proposer checks (used by propose,
+// projects, corrections and the seed).
+func newClaim(who address, kind, text, rule, slug string, prior, settles int64, settleBy string, now int64) *Claim {
+	y, n := newPools(prior)
+	c := &Claim{
+		ID: len(claims) + 1, Text: text, Rule: rule, Kind: kind, PageSlug: slug, Author: who,
+		Yes: y, No: n, Created: now, Settles: settles, SettleBy: settleBy,
+		Votes: map[address]int{}, Pos: map[address]*Position{},
+	}
+	claims = append(claims, c)
+	return c
+}
+
+func checkClaimText(text, rule string) string {
+	if len(text) < 8 || len(text) > 200 {
+		return "claim must be 8 to 200 characters"
+	}
+	if len(rule) > 400 {
+		return "rule must be at most 400 characters"
+	}
+	return ""
+}
+
+// propose adds a claim. settles > 0 makes it a forecast: betting closes then,
+// and settleBy names the source that will decide it.
+func propose(who address, text, rule, slug string, prior, settles int64, settleBy string, now int64) (int, string) {
 	if !joined[who] {
 		return 0, "join first"
 	}
-	text = strings.TrimSpace(text)
-	rule = strings.TrimSpace(rule)
-	if len(text) < 8 || len(text) > 200 {
-		return 0, "claim must be 8 to 200 characters"
-	}
-	if len(rule) > 400 {
-		return 0, "rule must be at most 400 characters"
+	text, rule, settleBy = strings.TrimSpace(text), strings.TrimSpace(rule), strings.TrimSpace(settleBy)
+	if err := checkClaimText(text, rule); err != "" {
+		return 0, err
 	}
 	if prior < 1 || prior > 99 {
 		return 0, "starting odds must be 1 to 99 percent"
@@ -94,33 +128,44 @@ func propose(who address, text, rule, slug string, prior int64) (int, string) {
 	if slug != "" && pages[slug] == nil {
 		return 0, "unknown page: " + slug
 	}
+	kind := KindFact
+	if settles != 0 {
+		if settles <= now+3600 || settles > now+400*24*3600 {
+			return 0, "a forecast must settle between 1 hour and 400 days from now"
+		}
+		if len(settleBy) < 3 || len(settleBy) > 120 {
+			return 0, "name the source that will settle it (3 to 120 characters)"
+		}
+		kind = KindForecast
+	}
 	if !council[who] && openBy[who] >= MaxOpenBy {
 		return 0, "you already have 3 open claims; wait for one to settle"
 	}
-	y, n := newPools(prior)
-	c := &Claim{
-		ID: len(claims) + 1, Text: text, Rule: rule, PageSlug: slug, Author: who,
-		Yes: y, No: n, Created: height(),
-		Votes: map[address]int{}, Pos: map[address]*Position{},
-	}
-	claims = append(claims, c)
+	c := newClaim(who, kind, text, rule, slug, prior, settles, settleBy, now)
 	openBy[who]++
+	statsOf(who).Proposed++
 	return c.ID, ""
 }
 
-func openClaim(id int) (*Claim, string) {
+// tradable is the claim if bets and sales are allowed right now.
+func tradable(id int, now int64) (*Claim, string) {
 	c := getClaim(id)
 	if c == nil {
 		return nil, "no such claim"
 	}
-	if c.Status != StatusOpen {
+	switch {
+	case c.Settled():
 		return nil, "this claim is already settled"
+	case c.Status != StatusOpen:
+		return nil, "a ruling is running on this claim; trading is paused"
+	case c.Settles != 0 && now >= c.Settles:
+		return nil, "betting on this forecast has closed; it settles from its source"
 	}
 	return c, ""
 }
 
-func bet(who address, id int, yes bool, amt int64) (int64, string) {
-	c, err := openClaim(id)
+func bet(who address, id int, yes bool, amt int64, now int64) (int64, string) {
+	c, err := tradable(id, now)
 	if err != "" {
 		return 0, err
 	}
@@ -151,12 +196,13 @@ func bet(who address, id int, yes bool, amt int64) (int64, string) {
 	} else {
 		p.No += shares
 	}
+	p.Cost += amt
 	return shares, ""
 }
 
 // sell cashes out shares early, at today's odds.
-func sell(who address, id int, yes bool, shares int64) (int64, string) {
-	c, err := openClaim(id)
+func sell(who address, id int, yes bool, shares int64, now int64) (int64, string) {
+	c, err := tradable(id, now)
 	if err != "" {
 		return 0, err
 	}
@@ -175,40 +221,77 @@ func sell(who address, id int, yes bool, shares int64) (int64, string) {
 	if out < 1 {
 		return 0, "too few shares to sell"
 	}
+	// the cost of the shares sold, in proportion to everything held
+	costPart := p.Cost * shares / (p.Yes + p.No)
 	c.Yes, c.No = ny, nn
 	if yes {
 		p.Yes -= shares
 	} else {
 		p.No -= shares
 	}
+	p.Cost -= costPart
 	balances[who] += out
+	addProfit(who, out-costPart, now)
 	return out, ""
 }
 
+func collect(who address, id int, now int64) (int64, string) {
+	c := getClaim(id)
+	if c == nil {
+		return 0, "no such claim"
+	}
+	if !c.Settled() {
+		return 0, "this claim has not settled yet"
+	}
+	p := c.Pos[who]
+	if p == nil {
+		return 0, "you have no position here"
+	}
+	if p.Collected {
+		return 0, "already collected"
+	}
+	p.Collected = true
+	pay := c.valueOf(p)
+	balances[who] += pay
+	if c.Status != StatusVoid {
+		addProfit(who, pay-p.Cost, now)
+	}
+	p.Cost = 0
+	return pay, ""
+}
+
 func addSource(who address, id int, url, quote string) string {
-	c, err := openClaim(id)
-	if err != "" {
-		return err
+	c := getClaim(id)
+	if c == nil {
+		return "no such claim"
+	}
+	if c.Settled() {
+		return "this claim is already settled"
 	}
 	if !joined[who] {
 		return "join first"
 	}
-	if !strings.HasPrefix(url, "https://") || len(url) > 300 || strings.ContainsAny(url, " \n\"<>") {
+	return attachSource(c, who, url, quote)
+}
+
+func attachSource(c *Claim, who address, url, quote string) string {
+	if !validURL(url) {
 		return "the source must be one https:// link"
 	}
 	quote = strings.TrimSpace(quote)
 	if len(quote) < 10 || len(quote) > 400 {
 		return "the quote must be 10 to 400 characters"
 	}
-	if len(c.Sources) >= MaxSources {
-		return "this claim already has 5 sources"
-	}
 	for _, s := range c.Sources {
 		if s.URL == url {
-			return "that link is already a source"
+			return "" // already there: fine
 		}
 	}
+	if len(c.Sources) >= MaxSources {
+		return "this claim already has 8 sources"
+	}
 	c.Sources = append(c.Sources, &Source{URL: url, Quote: quote, By: who})
+	statsOf(who).Sources++
 	return ""
 }
 
@@ -222,6 +305,9 @@ func addCouncil(who, member address) string {
 	if council[member] {
 		return "already on the council"
 	}
+	if len(councilList) >= MaxCouncil {
+		return "the council is full"
+	}
 	council[member] = true
 	councilList = append(councilList, member)
 	return ""
@@ -229,81 +315,37 @@ func addCouncil(who, member address) string {
 
 func councilNeed() int { return len(councilList)/2 + 1 }
 
-func vote(who address, id int, fact bool) string {
+func setPage(who address, slug, title, body, kind, category string, now int64) string {
 	if !council[who] {
 		return "council only"
 	}
-	c, err := openClaim(id)
-	if err != "" {
-		return err
-	}
-	if fact {
-		c.Votes[who] = StatusFact
-	} else {
-		c.Votes[who] = StatusBalablu
-	}
-	f, b := c.tally()
-	need := councilNeed()
-	if f >= need {
-		c.Status = StatusFact
-	} else if b >= need {
-		c.Status = StatusBalablu
-	}
-	if c.Status != StatusOpen {
-		c.Resolved = height()
-		if openBy[c.Author] > 0 {
-			openBy[c.Author]--
-		}
-	}
-	return ""
+	return writePage(who, slug, title, body, kind, category, now)
 }
 
-func (c *Claim) tally() (fact, bla int) {
-	for _, v := range c.Votes {
-		if v == StatusFact {
-			fact++
-		} else if v == StatusBalablu {
-			bla++
-		}
-	}
-	return
-}
-
-func collect(who address, id int) (int64, string) {
-	c := getClaim(id)
-	if c == nil {
-		return 0, "no such claim"
-	}
-	if c.Status == StatusOpen {
-		return 0, "the council has not settled this claim yet"
-	}
-	p := c.Pos[who]
-	if p == nil {
-		return 0, "you have no position here"
-	}
-	if p.Collected {
-		return 0, "already collected"
-	}
-	p.Collected = true
-	pay := c.valueOf(p)
-	balances[who] += pay
-	return pay, ""
-}
-
-func setPage(who address, slug, title, body string) string {
-	if !council[who] {
-		return "council only"
-	}
+func validSlug(slug string) bool {
 	if len(slug) < 2 || len(slug) > 40 {
-		return "slug must be 2 to 40 characters"
+		return false
 	}
 	for _, r := range slug {
 		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
-			return "slug may only use a-z, 0-9 and -"
+			return false
 		}
+	}
+	return true
+}
+
+func writePage(who address, slug, title, body, kind, category string, now int64) string {
+	if !validSlug(slug) {
+		return "slug must be 2 to 40 characters of a-z, 0-9 and -"
 	}
 	if title == "" || len(title) > 80 || body == "" || len(body) > 8000 {
 		return "title (1-80) and body (1-8000 characters) are required"
+	}
+	if kind != "topic" && kind != "project" {
+		return "kind must be topic or project"
+	}
+	if len(category) > 40 {
+		return "category must be at most 40 characters"
 	}
 	p := pages[slug]
 	if p == nil {
@@ -311,9 +353,9 @@ func setPage(who address, slug, title, body string) string {
 		pages[slug] = p
 		pageOrder = append(pageOrder, slug)
 	}
-	p.Title, p.Body, p.Author = title, body, who
+	p.Title, p.Body, p.Kind, p.Category, p.Author = title, body, kind, category, who
 	p.Version++
-	p.Updated = height()
+	p.Updated = now
 	return ""
 }
 
