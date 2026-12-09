@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "BalaBlu web app: static Preact (vendored, no build step) + Vercel functions in api/. Reads the Gno realm over RPC; guest play is signed by a relayer key.",
-  "engines": { "node": ">=20" },
+  "engines": { "node": "24.x" },
   "scripts": { "dev": "node dev.mjs" },
   "dependencies": {
     "@gnolang/gno-js-client": "^4.1.0",

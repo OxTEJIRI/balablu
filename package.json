@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": "https://github.com/OxTEJIRI/balablu",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "node web/dev.mjs",
