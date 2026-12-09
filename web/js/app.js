@@ -4,7 +4,9 @@ import { getPlayer, getState, me } from './data.js';
 import { REPO, GNOWEB, FAUCET, START_POINTS } from './config.js';
 import * as wallet from './wallet.js';
 import { Home } from './pages/home.js';
-import { Wiki, WikiIndex } from './pages/wiki.js';
+import { Wiki, WikiIndex, Projects } from './pages/wiki.js';
+import { Rulings, Upcoming, Trust } from './pages/rulings.js';
+import { Embed } from './pages/embed.js';
 import { Claim } from './pages/claim.js';
 import { Play } from './pages/play.js';
 import { Me } from './pages/me.js';
@@ -15,6 +17,10 @@ import { Docs } from './pages/docs.js';
 const ROUTES = [
   [/^\/$/, () => html`<${Home}/>`],
   [/^\/wiki\/?$/, () => html`<${WikiIndex}/>`],
+  [/^\/projects\/?$/, () => html`<${Projects}/>`],
+  [/^\/rulings\/?$/, () => html`<${Rulings}/>`],
+  [/^\/upcoming\/?$/, () => html`<${Upcoming}/>`],
+  [/^\/trust\/?$/, () => html`<${Trust}/>`],
   [/^\/wiki\/([a-z0-9-]+)$/, (m) => html`<${Wiki} slug=${m[1]}/>`],
   [/^\/claim\/(\d+)$/, (m) => html`<${Claim} id=${Number(m[1])}/>`],
   [/^\/play$/, () => html`<${Play}/>`],
@@ -49,7 +55,7 @@ function Header({ path }) {
     navigate(page ? `/wiki/${page.slug}` : claim ? `/claim/${claim.id}` : '/wiki');
   }
 
-  const nav = [['/wiki', 'Encyclopedia'], ['/play', 'Daily Bla'], ['/leaderboard', 'Leaderboard'], ['/bets', 'My bets']];
+  const nav = [['/projects', 'Projects'], ['/wiki', 'Encyclopedia'], ['/play', 'Daily Bla'], ['/rulings', 'Rulings'], ['/leaderboard', 'Leaderboard'], ['/bets', 'Me']];
   const on = (href) => path.startsWith(href) || (href === '/bets' && path === '/me');
   return html`<header class="top">
     <div class="wrap">
@@ -76,13 +82,13 @@ function Footer() {
       <div class="foot-grid">
         <div class="stack" style="gap:10px">
           <a class="brand" href="/" aria-label="BalaBlu home"><${Blu} size=${40}/><b>BalaBlu</b></a>
-          <p class="muted" style="margin:0;font-size:14px;line-height:1.6;max-width:330px">The encyclopedia where every fact has odds. Every page, bet and verdict lives in one Gno realm on Gno.land.</p>
+          <p class="muted" style="margin:0;font-size:14px;line-height:1.6;max-width:330px">The crypto encyclopedia where every fact has odds. Every page, bet and verdict lives in one Gno realm on Gno.land.</p>
           <span class="chip dark" style="align-self:flex-start">GNO.LAND TESTNET · PRACTICE POINTS</span>
         </div>
         <nav aria-label="Explore" class="foot-col"><b>Explore</b>
-          <a href="/play">Daily Bla</a><a href="/wiki">Encyclopedia</a><a href="/leaderboard">Leaderboard</a><a href="/propose">Propose a claim</a><a href="/bets">My bets</a></nav>
+          <a href="/projects">Projects</a><a href="/wiki">Encyclopedia</a><a href="/upcoming">Upcoming</a><a href="/play">Daily Bla</a><a href="/rulings">Rulings</a><a href="/leaderboard">Leaderboard</a><a href="/propose">Propose a claim</a></nav>
         <nav aria-label="Learn" class="foot-col"><b>Learn</b>
-          <a href="/docs">How BalaBlu works</a><a href=${GNOWEB} target="_blank" rel="noopener">The realm in gnoweb</a><a href="/api/status" target="_blank" rel="noopener">Status (JSON)</a><a href=${FAUCET} target="_blank" rel="noopener">Testnet faucet</a></nav>
+          <a href="/docs">How BalaBlu works</a><a href="/trust">What you trust</a><a href="/docs#api-mcp-and-embed">API, MCP and embed</a><a href=${GNOWEB} target="_blank" rel="noopener">The realm in gnoweb</a><a href="/api/status" target="_blank" rel="noopener">Status (JSON)</a><a href=${FAUCET} target="_blank" rel="noopener">Testnet faucet</a></nav>
         <nav aria-label="Community" class="foot-col"><b>Community</b>
           <a href="https://x.com/balabluapp" target="_blank" rel="noopener">@balabluapp on X</a><a href=${REPO} target="_blank" rel="noopener">GitHub</a><a href=${`${REPO}/blob/main/README.md`} target="_blank" rel="noopener">README</a></nav>
       </div>
@@ -98,6 +104,8 @@ function Footer() {
 function App() {
   const path = useLocation();
   useEffect(() => { wallet.watch(); }, []);
+  const em = path.match(/^\/embed\/(\d+)$/);
+  if (em) return html`<${Embed} id=${Number(em[1])}/>`;
   let page = null;
   for (const [re, f] of ROUTES) {
     const m = path.match(re);

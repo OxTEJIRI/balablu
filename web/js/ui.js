@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
-import { act, quoteBuy, pct, fmt, friendly, me, isGuest } from './data.js';
+import { act, quoteBuy, pct, fmt, friendly, me, isGuest, bettingClosed, countdown } from './data.js';
 import { on, emit } from './bus.js';
 import * as wallet from './wallet.js';
 import { MAX_BET } from './config.js';
@@ -138,9 +138,16 @@ export function BetPanel({ detail, initialFact = true, onDone }) {
   const q = quoteBuy(detail, fact, amount);
   const profit = q.shares - amount;
 
-  if (c.status !== 'open') {
-    return html`<div class="stack"><b style="font-size:22px">Settled: ${c.status === 'fact' ? 'FACT' : 'BALABLU'}</b>
-      <p class="muted" style="margin:0">Betting is closed. Winners collect 1 point per share from <a href="/bets">My bets</a>.</p></div>`;
+  const now = detail.now || Date.now() / 1000;
+  if (bettingClosed(c, now)) {
+    const why = c.status === 'fact' || c.status === 'balablu'
+      ? html`<b style="font-size:22px">Settled: ${c.status === 'fact' ? 'FACT' : 'BALABLU'}</b><p class="muted" style="margin:0">Winners collect 1 point per share from <a href="/bets">My bets</a>.</p>`
+      : c.status === 'void'
+        ? html`<b style="font-size:22px">Withdrawn</b><p class="muted" style="margin:0">The council withdrew this claim. Every stake is refunded: collect it from <a href="/bets">My bets</a>.</p>`
+        : c.status === 'open'
+          ? html`<b style="font-size:22px">Betting has closed</b><p class="muted" style="margin:0">This forecast's date has passed. Anyone can now start a ruling with the answer from its source.</p>`
+          : html`<b style="font-size:22px">Betting is paused</b><p class="muted" style="margin:0">A ruling is running on this claim. See it below.</p>`;
+    return html`<div class="stack">${why}</div>`;
   }
 
   async function go() {
@@ -166,6 +173,7 @@ export function BetPanel({ detail, initialFact = true, onDone }) {
 
   return html`<div class="stack">
     <b style="font-size:22px">Place a bet</b>
+    ${c.settles ? html`<span class="chip aqua" style="align-self:flex-start">Betting closes ${countdown(c.settles, now)}</span>` : ''}
     <div class="callpair" role="radiogroup" aria-label="Side">
       <button role="radio" class=${'call fact' + (fact ? ' picked' : '')} aria-checked=${fact} onClick=${() => setFact(true)}>FACT<small>${pct(c.odds_bp)}%</small></button>
       <button role="radio" class=${'call bla' + (!fact ? ' picked' : '')} aria-checked=${!fact} onClick=${() => setFact(false)}>BALABLU<small>${100 - pct(c.odds_bp)}%</small></button>

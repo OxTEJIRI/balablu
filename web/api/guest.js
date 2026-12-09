@@ -4,7 +4,7 @@
 import '../lib/env.mjs';
 
 const RPC = process.env.GNO_RPC || 'https://rpc.latest.testnets.gno.land:443';
-const REALM = process.env.BALABLU_REALM || 'gno.land/r/g1986zaacwjeje2va73m4qcscsn4tzf37czfnlrj/balablu';
+const REALM = process.env.BALABLU_REALM || 'gno.land/r/g1986zaacwjeje2va73m4qcscsn4tzf37czfnlrj/balablu/v3';
 const GUEST = /^g[0-9a-f]{16}$/;
 const FEE = { gas_wanted: 20_000_000n, gas_fee: '200000ugnot' };
 const DEPOSIT = new Map([['ugnot', 2_000_000]]);
@@ -45,12 +45,20 @@ export default async function handler(req, res) {
 
   const claim = Number(b.claim);
   const int = (v, max) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= max;
+  const text = (v, min, max) => typeof v === 'string' && v.trim().length >= min && v.length <= max;
+  const url = (v) => typeof v === 'string' && /^https:\/\/[^\s"<>]{3,290}$/.test(v);
+  const okClaim = int(claim, 1e6);
+  const corr = typeof b.correction === 'string' ? b.correction : '';
   let func;
   let args;
   if (action === 'join') { func = 'GuestJoin'; args = [guest]; }
-  else if (action === 'bet' && int(claim, 1e6) && typeof b.fact === 'boolean' && int(b.points, 500)) { func = 'GuestBet'; args = [guest, String(claim), String(b.fact), String(b.points)]; }
-  else if (action === 'sell' && int(claim, 1e6) && typeof b.fact === 'boolean' && int(b.shares, 1e9)) { func = 'GuestSell'; args = [guest, String(claim), String(b.fact), String(b.shares)]; }
-  else if (action === 'collect' && int(claim, 1e6)) { func = 'GuestCollect'; args = [guest, String(claim)]; }
+  else if (action === 'daily') { func = 'GuestDaily'; args = [guest]; }
+  else if (action === 'bet' && okClaim && typeof b.fact === 'boolean' && int(b.points, 500)) { func = 'GuestBet'; args = [guest, String(claim), String(b.fact), String(b.points)]; }
+  else if (action === 'sell' && okClaim && typeof b.fact === 'boolean' && int(b.shares, 1e9)) { func = 'GuestSell'; args = [guest, String(claim), String(b.fact), String(b.shares)]; }
+  else if (action === 'collect' && okClaim) { func = 'GuestCollect'; args = [guest, String(claim)]; }
+  else if (action === 'challenge' && okClaim && typeof b.fact === 'boolean' && url(b.url) && text(b.quote, 10, 400) && corr.length <= 200) { func = 'GuestChallenge'; args = [guest, String(claim), String(b.fact), b.url, b.quote.trim(), corr.trim()]; }
+  else if (action === 'object' && okClaim && url(b.url) && text(b.quote, 10, 400) && corr.length <= 200) { func = 'GuestObject'; args = [guest, String(claim), b.url, b.quote.trim(), corr.trim()]; }
+  else if (action === 'finalize' && okClaim) { func = 'Finalize'; args = [String(claim)]; } // anyone may finalize; the relayer pays the fee
   else return res.status(400).json({ ok: false, error: 'bad request' });
 
   try {

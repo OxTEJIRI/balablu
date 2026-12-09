@@ -5,8 +5,8 @@ import { getState, act, friendly } from '../data.js';
 
 const STAKE = 50;
 
-function todays(claims) {
-  const open = claims.filter((c) => c.status === 'open');
+function todays(claims, now) {
+  const open = claims.filter((c) => c.status === 'open' && !(c.settles && now >= c.settles));
   const day = Math.floor(Date.now() / 86_400_000);
   // a stable shuffle per day
   const score = (id) => ((id * 2654435761 + day * 40503) >>> 0) % 1000;
@@ -21,7 +21,7 @@ export function Play() {
   const [deck, setDeck] = useState(null);
   if (!s) return html`<div class="wrap"><${Loading}/></div>`;
   // freeze today's deck on first use, so odds moving under you don't reshuffle it
-  const cards = deck || todays(s.claims);
+  const cards = deck || todays(s.claims, s.now);
   const pages = new Map(s.pages.map((p) => [p.slug, p.title]));
 
   if (!cards.length) return html`<div class="wrap" style="padding-top:40px"><div class="card row"><${Blu} face="sleeping" size=${56}/>No open claims today. Come back soon!</div></div>`;

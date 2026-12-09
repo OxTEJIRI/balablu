@@ -2,9 +2,20 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": false,
   "rewrites": [
-    { "source": "/((?!api/|js/|vendor/|content/|styles.css|favicon.svg|llms.txt|robots.txt|sitemap.xml).*)", "destination": "/index.html" }
+    {
+      "source": "/((?!api/|js/|vendor/|content/|styles.css|favicon.svg|embed.js|llms.txt|robots.txt|sitemap.xml).*)",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
-    { "source": "/(js|vendor)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }] }
+    {
+      "source": "/(js|vendor)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300"
+        }
+      ]
+    }
   ]
 }

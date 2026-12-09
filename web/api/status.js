@@ -1,6 +1,6 @@
 // Quick health check: is the realm reachable, and how big is it?
 const RPC = process.env.GNO_RPC || 'https://rpc.latest.testnets.gno.land:443';
-const REALM = process.env.BALABLU_REALM || 'gno.land/r/g1986zaacwjeje2va73m4qcscsn4tzf37czfnlrj/balablu';
+const REALM = process.env.BALABLU_REALM || 'gno.land/r/g1986zaacwjeje2va73m4qcscsn4tzf37czfnlrj/balablu/v3';
 
 export default async function handler(req, res) {
   const hex = Buffer.from(`${REALM}:api/state`).toString('hex');

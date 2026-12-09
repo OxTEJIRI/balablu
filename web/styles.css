@@ -257,3 +257,9 @@ footer.foot { border-top: 2px solid var(--ink); margin-top: 64px; padding: 40px 
 textarea.field { resize: vertical; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; font: inherit; }
 .call[disabled] { opacity: .55; cursor: not-allowed; }
+.meter { height: 14px; border-radius: 7px; border: 1.5px solid var(--ink); background: #fff; overflow: hidden; }
+.meter > span { display: block; height: 100%; border-right: 1.5px solid var(--ink); }
+ol.bonds { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+ol.bonds li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--paper); }
+.embed { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 2px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); text-decoration: none; font-family: var(--display); max-width: 520px; margin: 8px; }
+.nav { gap: 6px 14px; }
