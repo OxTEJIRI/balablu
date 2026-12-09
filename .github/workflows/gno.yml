@@ -1,0 +1,36 @@
+name: realm tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Build gno from source
+        run: |
+          git clone --depth 1 https://github.com/gnolang/gno.git "$RUNNER_TEMP/gno"
+          cd "$RUNNER_TEMP/gno" && go install ./gnovm/cmd/gno
+      - name: Run every realm test (including the wallet/caller tests)
+        run: |
+          export GNOROOT="$RUNNER_TEMP/gno"
+          cd realm
+          set +e
+          gno test -v . > ../test-output.txt 2>&1
+          code=$?
+          cat ../test-output.txt
+          if [ $code -ne 0 ]; then
+            # surface the failure as public annotations (readable without signing in)
+            grep -nE -A8 "FAIL|panic|rror" ../test-output.txt | grep -v "GAS:" | head -45 | while IFS= read -r l; do echo "::error::$l"; done
+          fi
+          exit $code
+      - name: Check the JSON API responses parse
+        run: |
+          node -e '
+            const lines = require("fs").readFileSync("test-output.txt","utf8").split("\n").filter(l => l.startsWith("APIJSON "));
+            if (!lines.length) { console.error("no API output found"); process.exit(1); }
+            for (const l of lines) JSON.parse(l.slice(8));
+            console.log("ok:", lines.length, "API responses are valid JSON");'

@@ -1,0 +1,18 @@
+.env
+.env.*
+!.env.example
+node_modules/
+target/
+# private planning notes (local only)
+ROADMAP.md
+YOUR-CHECKLIST.md
+
+# Gno
+.stage/
+.deploy/
+.secrets/
+.test-stage/
+
+# local X/marketing assets (not part of the app)
+brand/
+marketing/

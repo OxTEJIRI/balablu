@@ -1,0 +1,18 @@
+{
+  "name": "balablu",
+  "version": "2.0.0",
+  "private": true,
+  "description": "BalaBlu: the encyclopedia where every fact has odds. A Gno.land realm plus a web app.",
+  "license": "MIT",
+  "repository": "https://github.com/OxTEJIRI/balablu",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node web/dev.mjs",
+    "test": "sh scripts/test.sh",
+    "test:json": "node scripts/check-json.mjs",
+    "simulate": "sh scripts/deploy.sh simulate",
+    "deploy": "sh scripts/deploy.sh deploy"
+  }
+}

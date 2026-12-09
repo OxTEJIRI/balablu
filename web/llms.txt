@@ -1,0 +1,14 @@
+# BalaBlu
+
+> BalaBlu is an encyclopedia where every fact has odds. People back a claim as FACT or BALABLU (nonsense) with free practice points, and a council settles each claim by its written rule. Every page, bet and verdict lives in one Gno realm on the Gno.land testnet: gno.land/r/g1986zaacwjeje2va73m4qcscsn4tzf37czfnlrj/balablu
+
+## Read the data
+
+- RPC: https://rpc.latest.testnets.gno.land:443, query `vm/qrender` with data `<realm>:api/state` (also `api/claim/ID`, `api/page/SLUG`, `api/player/ADDRESS`, `api/leaderboard`). Responses are JSON.
+- gnoweb: https://latest.testnets.gno.land/r/g1986zaacwjeje2va73m4qcscsn4tzf37czfnlrj/balablu
+- Status: /api/status
+
+## Docs
+
+- [How BalaBlu works](/content/whitepaper.md)
+- [Source code](https://github.com/OxTEJIRI/balablu)
