@@ -23,8 +23,14 @@ const wQuote = "A quote that is long enough to count as evidence."
 
 func TestWrappersFlow(cur realm, t *testing.T) {
 	reset()
+	didSeed = false
 	must(t, addCouncil(wAlice, wAlice))
-	seed(wAlice, now())
+	testing.SetRealm(testing.NewUserRealm(wBob))
+	uassert.AbortsContains(t, cur, "council only", func() { Seed(cross(cur)) })
+	testing.SetRealm(testing.NewUserRealm(wAlice))
+	Seed(cross(cur))
+	uassert.True(t, len(claims) > 40 && len(pageOrder) == len(seedPages), "seeded")
+	uassert.AbortsContains(t, cur, "already seeded", func() { Seed(cross(cur)) })
 
 	// a player with a wallet
 	testing.SetRealm(testing.NewUserRealm(wBob))

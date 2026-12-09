@@ -16,14 +16,29 @@ func caller(cur realm) address { return cur.Previous().Address() }
 func now() int64 { return time.Now().Unix() }
 
 func init() {
-	// Whoever deploys the realm is the first council member and seeds the
-	// starter encyclopedia.
+	// Whoever deploys the realm is the first council member. Start-up stays
+	// small; the starter encyclopedia is written by Seed in its own
+	// transaction.
 	me := unsafe.OriginCaller()
 	if me == "" {
 		return // no deployer (unit tests): tests set up their own state
 	}
 	check(addCouncil(me, me))
-	seed(me, now())
+}
+
+var didSeed bool
+
+// Seed (council, once) writes the starter crypto encyclopedia.
+func Seed(cur realm) {
+	who := caller(cur)
+	if !council[who] {
+		panic("council only")
+	}
+	if didSeed {
+		panic("already seeded")
+	}
+	didSeed = true
+	seed(who, now())
 }
 
 // ---- playing ----
