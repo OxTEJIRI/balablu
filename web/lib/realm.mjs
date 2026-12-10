@@ -14,8 +14,21 @@ export async function realmApi(path) {
   return out;
 }
 
-const STOP = new Set('a an the is are was were be of in on to for and or by with its it has have than that this will at as from'.split(' '));
-const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9$,. ]+/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w));
+const STOP = new Set('a an the is are was were be of in on to for and or by with its it has have had than that this will at as from does do did can could there any ever'.split(' '));
+// question words -> the words claims use
+const SYN = { cap: 'maximum', capped: 'maximum', max: 'maximum', limit: 'maximum', limited: 'maximum', hardcap: 'maximum',
+  doxxed: 'identified', anonymous: 'identified', team: 'team', founder: 'team', founders: 'team',
+  audited: 'audit', audits: 'audit', hacked: 'exploit', hack: 'exploit', exploited: 'exploit', rug: 'exploit',
+  btc: 'bitcoin', eth: 'ethereum', ether: 'ethereum', sol: 'solana', usdt: 'tether', gnot: 'gnoland', gno: 'gno',
+  opensource: 'open', minted: 'mint', minting: 'mint', mintable: 'mint', price: 'price', worth: 'price', ', ': '' };
+function stem(w) {
+  const k = w.match(/^(\d+)k$/);
+  if (k) return k[1];
+  if (SYN[w]) return SYN[w];
+  if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+  return SYN[w] || w;
+}
+const words = (s) => String(s).toLowerCase().replace(/[^a-z0-9$]+/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w)).map(stem);
 
 /** Lexical match: claims sharing the most words with the question. */
 export function search(state, q, n = 5) {
